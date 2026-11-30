@@ -1,5 +1,37 @@
 {
   "version": 1,
-  "penSets": [],
-  "books": []
+  "penSets": [
+    {
+      "id": "infiart-240",
+      "name": "Infiart 240",
+      "count": 240,
+      "file": "pens/infiart-240.json"
+    },
+    {
+      "id": "languo-90",
+      "name": "Languo 90",
+      "count": 90,
+      "file": "pens/languo-90.json"
+    },
+    {
+      "id": "ohuhu-120",
+      "name": "Ohuhu 120 (Acryl)",
+      "count": 120,
+      "file": "pens/ohuhu-120.json"
+    }
+  ],
+  "books": [
+    {
+      "id": "disney-princesses",
+      "title": "Disney Princesses",
+      "motifCount": 100,
+      "file": "books/disney-princesses.json"
+    },
+    {
+      "id": "petites-poupees",
+      "title": "Petites Poupées",
+      "motifCount": 40,
+      "file": "books/petites-poupees.json"
+    }
+  ]
 }

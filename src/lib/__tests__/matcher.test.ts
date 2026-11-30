@@ -1,0 +1,313 @@
+import { describe, expect, it } from 'vitest';
+import { buildShoppingList, comparePenCodes, matchMotif } from '../matcher';
+import type { Pen, PenSet, Swatch } from '../types';
+
+function makePen(
+  setId: string,
+  code: string,
+  lab: [number, number, number],
+  tags: string[] = [],
+): Pen {
+  const id = `${setId}:${code.replace(/\s+/g, '')}`;
+  return {
+    id,
+    code,
+    hex: '#808080',
+    lab,
+    tags,
+  };
+}
+
+function makeSwatch(label: string, lab: [number, number, number]): Swatch {
+  return {
+    label,
+    hex: '#808080',
+    lab,
+  };
+}
+
+describe('matchMotif', () => {
+  const setA: PenSet = {
+    id: 'set-a',
+    name: 'Infiart 240',
+    pens: [
+      makePen('set-a', 'R 1', [50, 40, 20]),
+      makePen('set-a', 'R 2', [50.5, 40.2, 20.1]),
+      makePen('set-a', 'R 10', [52, 41, 22]),
+      makePen('set-a', 'M 01', [42, -15, -24], ['metallic']),
+      makePen('set-a', 'FP 04', [66, 48, -5], ['neon']),
+      makePen('set-a', 'B 1', [30, 5, -40]),
+      makePen('set-a', 'B 2', [33, 6, -38]),
+      makePen('set-a', 'G 1', [55, -35, 25]),
+      makePen('set-a', 'G 2', [58, -33, 27]),
+      makePen('set-a', 'Y 1', [85, -5, 75]),
+    ],
+  };
+
+  const setB: PenSet = {
+    id: 'set-b',
+    name: 'Ohuhu 120',
+    pens: [
+      makePen('set-b', 'O 1', [50.1, 40, 20]),
+      makePen('set-b', 'O 2', [20, 0, 0]),
+    ],
+  };
+
+  it('selects best match and sorts up to 8 alternatives by ascending deltaE', () => {
+    const swatches = [makeSwatch('1', [50, 40, 20])];
+
+    const results = matchMotif(swatches, {
+      penSets: [setA, setB],
+      activeSetIds: ['set-a', 'set-b'],
+    });
+
+    expect(results).toHaveLength(1);
+    const match = results[0];
+    expect(match.pen?.id).toBe('set-a:R1');
+    expect(match.penSetId).toBe('set-a');
+    expect(match.penSetName).toBe('Infiart 240');
+    expect(match.deltaE).toBe(0);
+    expect(match.quality).toBe('excellent');
+    expect(match.isOverride).toBe(false);
+    expect(match.isOverrideUnavailable).toBe(false);
+    expect(match.usageCount).toBe(1);
+    expect(match.isDuplicate).toBe(false);
+
+    expect(match.alternatives).toHaveLength(8);
+    expect(match.alternatives[0].pen.id).toBe('set-a:R1');
+    expect(match.alternatives[1].pen.id).toBe('set-b:O1');
+
+    for (let i = 1; i < match.alternatives.length; i++) {
+      expect(match.alternatives[i].deltaE).toBeGreaterThanOrEqual(
+        match.alternatives[i - 1].deltaE,
+      );
+    }
+  });
+
+  it('detects duplicate pen usage across swatches (both automatic and override)', () => {
+    const swatches = [
+      makeSwatch('1', [50, 40, 20]),
+      makeSwatch('2', [50.02, 40, 20]),
+      makeSwatch('3', [30, 5, -40]),
+      makeSwatch('4', [85, -5, 75]),
+    ];
+
+    const results = matchMotif(swatches, {
+      penSets: [setA],
+      activeSetIds: ['set-a'],
+      overrides: {
+        '4': 'set-a:B1',
+      },
+    });
+
+    expect(results[0].pen?.id).toBe('set-a:R1');
+    expect(results[1].pen?.id).toBe('set-a:R1');
+    expect(results[0].usageCount).toBe(2);
+    expect(results[0].isDuplicate).toBe(true);
+    expect(results[1].usageCount).toBe(2);
+    expect(results[1].isDuplicate).toBe(true);
+
+    expect(results[2].pen?.id).toBe('set-a:B1');
+    expect(results[3].pen?.id).toBe('set-a:B1');
+    expect(results[2].usageCount).toBe(2);
+    expect(results[2].isDuplicate).toBe(true);
+    expect(results[3].usageCount).toBe(2);
+    expect(results[3].isDuplicate).toBe(true);
+    expect(results[3].isOverride).toBe(true);
+  });
+
+  it('filters out disabled pens and excluded tags (metallic, neon)', () => {
+    const swatches = [
+      makeSwatch('1', [42, -15, -24]), // exact match for M 01 (metallic)
+      makeSwatch('2', [66, 48, -5]), // exact match for FP 04 (neon)
+      makeSwatch('3', [50, 40, 20]), // exact match for R 1 (disabled)
+    ];
+
+    const results = matchMotif(swatches, {
+      penSets: [setA],
+      activeSetIds: ['set-a'],
+      disabledPens: ['set-a:R1'],
+      excludedTags: ['metallic', 'neon'],
+    });
+
+    expect(results[0].pen?.id).not.toBe('set-a:M01');
+    expect(results[1].pen?.id).not.toBe('set-a:FP04');
+    expect(results[2].pen?.id).toBe('set-a:R2');
+
+    const allAltIds = results.flatMap((r) => r.alternatives.map((a) => a.pen.id));
+    expect(allAltIds).not.toContain('set-a:M01');
+    expect(allAltIds).not.toContain('set-a:FP04');
+    expect(allAltIds).not.toContain('set-a:R1');
+  });
+
+  it('gives manual override precedence and marks unavailable overrides without hiding them', () => {
+    const swatches = [
+      makeSwatch('a', [50, 40, 20]),
+      makeSwatch('b', [30, 5, -40]),
+      makeSwatch('c', [55, -35, 25]),
+    ];
+
+    const results = matchMotif(swatches, {
+      penSets: [setA, setB],
+      activeSetIds: ['set-a'], // set-b is inactive!
+      disabledPens: ['set-a:R10'],
+      excludedTags: ['metallic'],
+      overrides: {
+        a: 'set-a:R10', // disabled pen
+        b: 'set-b:O2', // inactive set
+        c: 'set-a:M01', // excluded tag
+      },
+    });
+
+    expect(results[0].pen?.id).toBe('set-a:R10');
+    expect(results[0].isOverride).toBe(true);
+    expect(results[0].isOverrideUnavailable).toBe(true);
+
+    expect(results[1].pen?.id).toBe('set-b:O2');
+    expect(results[1].penSetName).toBe('Ohuhu 120');
+    expect(results[1].isOverride).toBe(true);
+    expect(results[1].isOverrideUnavailable).toBe(true);
+
+    expect(results[2].pen?.id).toBe('set-a:M01');
+    expect(results[2].isOverride).toBe(true);
+    expect(results[2].isOverrideUnavailable).toBe(true);
+  });
+
+  it('handles an empty pen pool gracefully', () => {
+    const swatches = [makeSwatch('1', [50, 40, 20])];
+
+    const noSets = matchMotif(swatches, {
+      penSets: [setA],
+      activeSetIds: [],
+    });
+
+    expect(noSets).toHaveLength(1);
+    expect(noSets[0]).toMatchObject({
+      pen: null,
+      penSetId: null,
+      penSetName: null,
+      deltaE: null,
+      quality: null,
+      alternatives: [],
+      isOverride: false,
+      isOverrideUnavailable: false,
+      usageCount: 0,
+      isDuplicate: false,
+    });
+  });
+
+  it('matches 27 swatches against 450 pens in well under 10 ms', () => {
+    const pens: Pen[] = [];
+    for (let i = 0; i < 450; i++) {
+      pens.push(
+        makePen('perf-set', `P ${i + 1}`, [
+          (i * 7) % 100,
+          ((i * 13) % 160) - 80,
+          ((i * 19) % 160) - 80,
+        ]),
+      );
+    }
+    const perfSet: PenSet = { id: 'perf-set', name: 'Perf 450', pens };
+
+    const swatches: Swatch[] = [];
+    for (let i = 0; i < 27; i++) {
+      swatches.push(
+        makeSwatch(String(i + 1), [
+          (i * 11) % 100,
+          ((i * 23) % 120) - 60,
+          ((i * 31) % 120) - 60,
+        ]),
+      );
+    }
+
+    // Warmup JIT
+    matchMotif(swatches, { penSets: [perfSet], activeSetIds: ['perf-set'] });
+
+    const start = performance.now();
+    const results = matchMotif(swatches, {
+      penSets: [perfSet],
+      activeSetIds: ['perf-set'],
+    });
+    const elapsedMs = performance.now() - start;
+
+    expect(results).toHaveLength(27);
+    expect(elapsedMs).toBeLessThan(10);
+  });
+});
+
+describe('buildShoppingList & comparePenCodes', () => {
+  it('compares pen codes naturally with numeric awareness', () => {
+    const codes = ['R 10', 'R 2', 'R 1', 'M 12', 'M 2'];
+    const sorted = [...codes].sort(comparePenCodes);
+    expect(sorted).toEqual(['M 2', 'M 12', 'R 1', 'R 2', 'R 10']);
+  });
+
+  it('groups pens by penSet.name, merges duplicate labels, and sorts naturally', () => {
+    const setInfiart: PenSet = {
+      id: 'infiart',
+      name: 'Infiart 240',
+      pens: [
+        makePen('infiart', 'R 10', [50, 40, 20]),
+        makePen('infiart', 'R 2', [30, 5, -40]),
+      ],
+    };
+    const setOhuhu: PenSet = {
+      id: 'ohuhu',
+      name: 'Ohuhu 120',
+      pens: [makePen('ohuhu', 'B 5', [85, -5, 75])],
+    };
+
+    const swatches = [
+      makeSwatch('3', [50, 40, 20]),
+      makeSwatch('5', [85, -5, 75]),
+      makeSwatch('7', [50.01, 40, 20]),
+      makeSwatch('9', [30, 5, -40]),
+    ];
+
+    const matches = matchMotif(swatches, {
+      penSets: [setInfiart, setOhuhu],
+      activeSetIds: ['infiart', 'ohuhu'],
+    });
+
+    const groups = buildShoppingList(matches);
+
+    expect(groups.map((g) => g.penSetName)).toEqual([
+      'Infiart 240',
+      'Ohuhu 120',
+    ]);
+
+    expect(groups[0].items.map((item) => item.pen.code)).toEqual([
+      'R 2',
+      'R 10',
+    ]);
+    expect(groups[0].items[0].labels).toEqual(['9']);
+    expect(groups[0].items[1].labels).toEqual(['3', '7']);
+    expect(groups[1].items.map((item) => item.pen.code)).toEqual(['B 5']);
+    expect(groups[1].items[0].labels).toEqual(['5']);
+  });
+
+  it('skips unmatched swatches and preserves unavailable flag on overrides', () => {
+    const setInfiart: PenSet = {
+      id: 'infiart',
+      name: 'Infiart 240',
+      pens: [makePen('infiart', 'M 01', [42, -15, -24], ['metallic'])],
+    };
+
+    const emptyMatches = matchMotif([makeSwatch('1', [42, -15, -24])], {
+      penSets: [setInfiart],
+      activeSetIds: [],
+    });
+    expect(buildShoppingList(emptyMatches)).toEqual([]);
+
+    const overrideMatches = matchMotif([makeSwatch('1', [42, -15, -24])], {
+      penSets: [setInfiart],
+      activeSetIds: ['infiart'],
+      excludedTags: ['metallic'],
+      overrides: { '1': 'infiart:M01' },
+    });
+    const list = buildShoppingList(overrideMatches);
+    expect(list).toHaveLength(1);
+    expect(list[0].items[0].isUnavailable).toBe(true);
+    expect(list[0].items[0].labels).toEqual(['1']);
+  });
+});

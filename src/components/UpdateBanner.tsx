@@ -16,7 +16,7 @@ export function UpdateBanner() {
       aria-live="polite"
       className="fixed inset-x-0 bottom-0 z-50 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
     >
-      <div className="mx-auto flex max-w-md flex-col gap-3 rounded-2xl bg-indigo-950 p-4 text-white shadow-xl ring-1 ring-white/15 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mx-auto flex max-w-lg flex-col gap-3 rounded-2xl bg-neutral-900 p-4 text-white shadow-xl ring-1 ring-white/15 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm font-medium leading-snug">
           Neue Daten / Update verfügbar
         </p>
@@ -26,7 +26,7 @@ export function UpdateBanner() {
             onClick={() => {
               void updateServiceWorker(true);
             }}
-            className="min-h-[44px] flex-1 rounded-xl bg-amber-400 px-4 py-2 text-sm font-semibold text-indigo-950 transition active:scale-[0.98] sm:flex-none"
+            className="min-h-[44px] flex-1 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-neutral-900 transition active:scale-[0.98] sm:flex-none"
           >
             Jetzt aktualisieren
           </button>
