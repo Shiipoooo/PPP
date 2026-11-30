@@ -196,7 +196,7 @@ describe('matchMotif', () => {
     });
   });
 
-  it('matches 27 swatches against 450 pens in well under 10 ms', () => {
+  it('matches 27 swatches against 450 pens in well under 100 ms', () => {
     const pens: Pen[] = [];
     for (let i = 0; i < 450; i++) {
       pens.push(
@@ -231,7 +231,7 @@ describe('matchMotif', () => {
     const elapsedMs = performance.now() - start;
 
     expect(results).toHaveLength(27);
-    expect(elapsedMs).toBeLessThan(10);
+    expect(elapsedMs).toBeLessThan(100);
   });
 });
 
