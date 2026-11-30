@@ -1,0 +1,27 @@
+# Dependencies & build output
+node_modules/
+dist/
+coverage/
+.vite/
+
+# Local raw source files & copyrighted PDFs/charts
+raw/
+*.pdf
+*review*.html
+/Infiart_240.png
+/Languo_90.png
+/Ohuhu_120.png
+
+# Python local pipeline artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment & OS files
+.env
+.env.*
+!.env.example
+*.local
+.DS_Store
+Thumbs.db
