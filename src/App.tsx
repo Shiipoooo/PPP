@@ -97,15 +97,48 @@ export function App() {
             getDisabledPens(),
           ]);
 
+        const allSetIds = loadedManifest.penSets.map((set) => set.id);
         let effectiveSettings: UserSettings;
         if (storedSettings === null) {
           effectiveSettings = {
-            activeSetIds: loadedManifest.penSets.map((set) => set.id),
+            activeSetIds: allSetIds,
             excludedTags: [],
+            knownSetIds: allSetIds,
           };
           await saveSettings(effectiveSettings);
         } else {
-          effectiveSettings = storedSettings;
+          const previousKnown = storedSettings.knownSetIds;
+          let addedSetIds: string[] = [];
+
+          if (previousKnown !== undefined) {
+            addedSetIds = allSetIds.filter((id) => !previousKnown.includes(id));
+          } else if (storedSettings.activeSetIds.length > 0) {
+            addedSetIds = allSetIds.filter(
+              (id) => !storedSettings.activeSetIds.includes(id),
+            );
+          }
+
+          const needsSave =
+            addedSetIds.length > 0 ||
+            previousKnown === undefined ||
+            allSetIds.some((id) => !previousKnown.includes(id));
+
+          if (needsSave) {
+            const nextActive = [
+              ...storedSettings.activeSetIds,
+              ...addedSetIds.filter(
+                (id) => !storedSettings.activeSetIds.includes(id),
+              ),
+            ];
+            effectiveSettings = {
+              ...storedSettings,
+              activeSetIds: nextActive,
+              knownSetIds: allSetIds,
+            };
+            await saveSettings(effectiveSettings);
+          } else {
+            effectiveSettings = storedSettings;
+          }
         }
 
         const firstBookMeta = loadedManifest.books[0];

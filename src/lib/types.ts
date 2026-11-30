@@ -54,6 +54,7 @@ export interface Book {
 export interface UserSettings {
   activeSetIds: string[];
   excludedTags: string[];
+  knownSetIds?: string[];
 }
 
 export interface MotifProgress {

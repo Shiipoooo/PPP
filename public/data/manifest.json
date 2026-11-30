@@ -18,6 +18,12 @@
       "name": "Ohuhu 120 (Acryl)",
       "count": 120,
       "file": "pens/ohuhu-120.json"
+    },
+    {
+      "id": "funnastic-24",
+      "name": "Funnastic 24 (Hauttöne)",
+      "count": 24,
+      "file": "pens/funnastic-24.json"
     }
   ],
   "books": [

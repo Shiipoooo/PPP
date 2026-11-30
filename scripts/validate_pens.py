@@ -16,12 +16,14 @@ EXPECTED_COUNTS = {
     "infiart-240": 240,
     "languo-90": 90,
     "ohuhu-120": 120,
+    "funnastic-24": 24,
 }
 
 EXPECTED_REVIEWS = [
     ROOT_DIR / "review_infiart.html",
     ROOT_DIR / "review_languo.html",
     ROOT_DIR / "review_ohuhu.html",
+    ROOT_DIR / "review_funnastic.html",
 ]
 
 
@@ -34,7 +36,9 @@ def validate_all() -> None:
     manifest = _load_json(MANIFEST_PATH)
     assert manifest.get("version") == 1, f"Unexpected manifest version: {manifest.get('version')}"
     pen_sets = manifest.get("penSets", [])
-    assert len(pen_sets) == 3, f"Expected 3 penSets in manifest, got {len(pen_sets)}"
+    assert len(pen_sets) == len(EXPECTED_COUNTS), (
+        f"Expected {len(EXPECTED_COUNTS)} penSets in manifest, got {len(pen_sets)}"
+    )
 
     sets_by_id: dict[str, dict[str, dict]] = {}
 
@@ -101,13 +105,18 @@ def validate_all() -> None:
     assert languo["BG-117"]["lab"][0] < 25.0, f"Languo BG-117 should be dark, got L*={languo['BG-117']['lab'][0]}"
     assert languo["BG-111"]["lab"][0] > 90.0, f"Languo BG-111 should be near white, got L*={languo['BG-111']['lab'][0]}"
 
+    # Spot-check Funnastic extremes
+    funnastic = sets_by_id["funnastic-24"]
+    assert funnastic["626"]["lab"][0] > 85.0, f"Funnastic 626 should be light, got L*={funnastic['626']['lab'][0]}"
+    assert funnastic["672"]["lab"][0] < 40.0, f"Funnastic 672 should be dark brown, got L*={funnastic['672']['lab'][0]}"
+
     # Review HTML files exist and are non-empty
     for review_file in EXPECTED_REVIEWS:
         assert review_file.exists() and review_file.stat().st_size > 1024, (
             f"Missing or empty review file: {review_file}"
         )
 
-    print("All Phase 2 pen validation checks passed (240 + 90 + 120 = 450 pens).")
+    print("All Phase 2 pen validation checks passed (240 + 90 + 120 + 24 = 474 pens).")
 
 
 if __name__ == "__main__":

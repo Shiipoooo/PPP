@@ -155,6 +155,9 @@ export async function getStoredSettings(): Promise<UserSettings | null> {
   return {
     activeSetIds: [...(result.activeSetIds ?? [])],
     excludedTags: [...(result.excludedTags ?? [])],
+    ...(result.knownSetIds !== undefined
+      ? { knownSetIds: [...result.knownSetIds] }
+      : {}),
   };
 }
 
@@ -182,6 +185,9 @@ export async function saveSettings(settings: UserSettings): Promise<void> {
   const cloned: UserSettings = {
     activeSetIds: [...settings.activeSetIds],
     excludedTags: [...settings.excludedTags],
+    ...(settings.knownSetIds !== undefined
+      ? { knownSetIds: [...settings.knownSetIds] }
+      : {}),
   };
   store.put(cloned, SETTINGS_KEY);
   await transactionDone(tx);
