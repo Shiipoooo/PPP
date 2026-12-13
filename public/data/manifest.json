@@ -24,6 +24,12 @@
       "name": "Funnastic 24 (Hauttöne)",
       "count": 24,
       "file": "pens/funnastic-24.json"
+    },
+    {
+      "id": "guangna-288",
+      "name": "Guangna 288",
+      "count": 288,
+      "file": "pens/guangna-288.json"
     }
   ],
   "books": [

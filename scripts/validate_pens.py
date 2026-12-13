@@ -17,6 +17,7 @@ EXPECTED_COUNTS = {
     "languo-90": 90,
     "ohuhu-120": 120,
     "funnastic-24": 24,
+    "guangna-288": 288,
 }
 
 EXPECTED_REVIEWS = [
@@ -24,6 +25,7 @@ EXPECTED_REVIEWS = [
     ROOT_DIR / "review_languo.html",
     ROOT_DIR / "review_ohuhu.html",
     ROOT_DIR / "review_funnastic.html",
+    ROOT_DIR / "review_guangna.html",
 ]
 
 
@@ -110,13 +112,19 @@ def validate_all() -> None:
     assert funnastic["626"]["lab"][0] > 85.0, f"Funnastic 626 should be light, got L*={funnastic['626']['lab'][0]}"
     assert funnastic["672"]["lab"][0] < 40.0, f"Funnastic 672 should be dark brown, got L*={funnastic['672']['lab'][0]}"
 
+    # Spot-check Guangna extremes
+    guangna = sets_by_id["guangna-288"]
+    assert guangna["600"]["lab"][0] > 97.0, f"Guangna 600 should be white, got L*={guangna['600']['lab'][0]}"
+    assert guangna["611"]["lab"][0] < 15.0, f"Guangna 611 should be black, got L*={guangna['611']['lab'][0]}"
+    assert guangna["760"]["lab"][1] > 60.0, f"Guangna 760 should be vivid red, got a*={guangna['760']['lab'][1]}"
+
     # Review HTML files exist and are non-empty
     for review_file in EXPECTED_REVIEWS:
         assert review_file.exists() and review_file.stat().st_size > 1024, (
             f"Missing or empty review file: {review_file}"
         )
 
-    print("All Phase 2 pen validation checks passed (240 + 90 + 120 + 24 = 474 pens).")
+    print("All Phase 2 pen validation checks passed (240 + 90 + 120 + 24 + 288 = 762 pens).")
 
 
 if __name__ == "__main__":
