@@ -32,8 +32,97 @@ interface ScoredPoolEntry {
 }
 
 /**
- * Matches every swatch of a motif independently against the filtered pen pool
- * using CIEDE2000, applying manual overrides and annotating duplicate pen usage.
+ * Solves the rectangular minimum-cost linear assignment problem using the
+ * Hungarian algorithm. Returns an Int32Array of length `rows` mapping each row
+ * to its assigned column index, or -1 if left unassigned (when rows > cols).
+ */
+export function solveMinCostAssignment(
+  costs: Float64Array,
+  rows: number,
+  cols: number,
+): Int32Array {
+  const result = new Int32Array(rows).fill(-1);
+  if (rows === 0 || cols === 0) {
+    return result;
+  }
+
+  const transposed = rows > cols;
+  const n = transposed ? cols : rows;
+  const m = transposed ? rows : cols;
+
+  const u = new Float64Array(n + 1);
+  const v = new Float64Array(m + 1);
+  const p = new Int32Array(m + 1);
+  const way = new Int32Array(m + 1);
+  const minv = new Float64Array(m + 1);
+  const used = new Uint8Array(m + 1);
+
+  for (let i = 1; i <= n; i++) {
+    p[0] = i;
+    let j0 = 0;
+    minv.fill(Infinity);
+    used.fill(0);
+
+    do {
+      used[j0] = 1;
+      const i0 = p[j0];
+      let delta = Infinity;
+      let j1 = 0;
+
+      for (let j = 1; j <= m; j++) {
+        if (used[j] === 0) {
+          const cost = transposed
+            ? costs[(j - 1) * cols + (i0 - 1)]
+            : costs[(i0 - 1) * cols + (j - 1)];
+          const cur = cost - u[i0] - v[j];
+          if (cur < minv[j]) {
+            minv[j] = cur;
+            way[j] = j0;
+          }
+          if (minv[j] < delta) {
+            delta = minv[j];
+            j1 = j;
+          }
+        }
+      }
+
+      for (let j = 0; j <= m; j++) {
+        if (used[j] !== 0) {
+          u[p[j]] += delta;
+          v[j] -= delta;
+        } else {
+          minv[j] -= delta;
+        }
+      }
+
+      j0 = j1;
+    } while (p[j0] !== 0);
+
+    do {
+      const j1 = way[j0];
+      p[j0] = p[j1];
+      j0 = j1;
+    } while (j0 !== 0);
+  }
+
+  for (let j = 1; j <= m; j++) {
+    if (p[j] > 0) {
+      if (transposed) {
+        result[j - 1] = p[j] - 1;
+      } else {
+        result[p[j] - 1] = j - 1;
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Matches every swatch of a motif against the filtered pen pool using CIEDE2000
+ * with globally optimal 1-to-1 unique pen assignment per motif (no pen is
+ * automatically reused across two tiles on the same page), while honoring
+ * manual overrides and excluding pens assigned to other tiles from alternatives.
  */
 export function matchMotif(
   swatches: Swatch[],
@@ -87,16 +176,123 @@ export function matchMotif(
     }
   }
 
-  const poolLen = availablePool.length;
-  const scoredBuffer: ScoredPoolEntry[] = new Array(poolLen);
+  availablePool.sort((a, b) => a.pen.id.localeCompare(b.pen.id));
 
-  const preliminaryResults: SwatchMatch[] = swatches.map((swatch) => {
-    for (let i = 0; i < poolLen; i++) {
-      const entry = availablePool[i];
-      scoredBuffer[i] = {
-        entry,
-        deltaE: ciede2000(swatch.lab, entry.pen.lab),
+  const swatchCount = swatches.length;
+  const poolLen = availablePool.length;
+
+  const overrideEntries: Array<PoolEntry | undefined> = new Array(swatchCount);
+  const reservedPenIds = new Set<string>();
+  const autoSwatchIndices: number[] = [];
+
+  for (let sIdx = 0; sIdx < swatchCount; sIdx++) {
+    const overridePenId = overrides[swatches[sIdx].label];
+    const overrideEntry =
+      overridePenId !== undefined ? allPensById.get(overridePenId) : undefined;
+    if (overrideEntry !== undefined) {
+      overrideEntries[sIdx] = overrideEntry;
+      reservedPenIds.add(overrideEntry.pen.id);
+    } else {
+      autoSwatchIndices.push(sIdx);
+    }
+  }
+
+  const allCosts = new Float64Array(swatchCount * poolLen);
+  for (let sIdx = 0; sIdx < swatchCount; sIdx++) {
+    const swatchLab = swatches[sIdx].lab;
+    const rowOffset = sIdx * poolLen;
+    for (let pIdx = 0; pIdx < poolLen; pIdx++) {
+      allCosts[rowOffset + pIdx] = ciede2000(
+        swatchLab,
+        availablePool[pIdx].pen.lab,
+      );
+    }
+  }
+
+  const freePoolIndices: number[] = [];
+  for (let pIdx = 0; pIdx < poolLen; pIdx++) {
+    if (!reservedPenIds.has(availablePool[pIdx].pen.id)) {
+      freePoolIndices.push(pIdx);
+    }
+  }
+
+  const autoCount = autoSwatchIndices.length;
+  const freeCount = freePoolIndices.length;
+  const autoCosts = new Float64Array(autoCount * freeCount);
+  for (let aIdx = 0; aIdx < autoCount; aIdx++) {
+    const rowOffset = autoSwatchIndices[aIdx] * poolLen;
+    const autoRowOffset = aIdx * freeCount;
+    for (let fIdx = 0; fIdx < freeCount; fIdx++) {
+      autoCosts[autoRowOffset + fIdx] =
+        allCosts[rowOffset + freePoolIndices[fIdx]];
+    }
+  }
+
+  const assignment = solveMinCostAssignment(autoCosts, autoCount, freeCount);
+
+  const assignedEntries: Array<{
+    entry: PoolEntry;
+    deltaE: number;
+    isOverride: boolean;
+    isOverrideUnavailable: boolean;
+  } | null> = new Array(swatchCount).fill(null);
+
+  for (let sIdx = 0; sIdx < swatchCount; sIdx++) {
+    const overrideEntry = overrideEntries[sIdx];
+    if (overrideEntry !== undefined) {
+      const deltaE = ciede2000(swatches[sIdx].lab, overrideEntry.pen.lab);
+      assignedEntries[sIdx] = {
+        entry: overrideEntry,
+        deltaE,
+        isOverride: true,
+        isOverrideUnavailable: !availablePenIds.has(overrideEntry.pen.id),
       };
+    }
+  }
+
+  for (let aIdx = 0; aIdx < autoCount; aIdx++) {
+    const col = assignment[aIdx];
+    if (col !== -1) {
+      const sIdx = autoSwatchIndices[aIdx];
+      const pIdx = freePoolIndices[col];
+      assignedEntries[sIdx] = {
+        entry: availablePool[pIdx],
+        deltaE: autoCosts[aIdx * freeCount + col],
+        isOverride: false,
+        isOverrideUnavailable: false,
+      };
+    }
+  }
+
+  const usageCounts = new Map<string, number>();
+  for (const assigned of assignedEntries) {
+    if (assigned !== null) {
+      const penId = assigned.entry.pen.id;
+      usageCounts.set(penId, (usageCounts.get(penId) ?? 0) + 1);
+    }
+  }
+
+  const scoredBuffer: ScoredPoolEntry[] = [];
+  const results: SwatchMatch[] = new Array(swatchCount);
+
+  for (let sIdx = 0; sIdx < swatchCount; sIdx++) {
+    const swatch = swatches[sIdx];
+    const assigned = assignedEntries[sIdx];
+    const assignedPenId = assigned?.entry.pen.id ?? null;
+    const rowOffset = sIdx * poolLen;
+
+    scoredBuffer.length = 0;
+    for (let pIdx = 0; pIdx < poolLen; pIdx++) {
+      const entry = availablePool[pIdx];
+      const penId = entry.pen.id;
+      const usedCount = usageCounts.get(penId) ?? 0;
+      const maxAllowed = assignedPenId === penId ? 1 : 0;
+      if (usedCount <= maxAllowed) {
+        scoredBuffer.push({
+          entry,
+          deltaE: allCosts[rowOffset + pIdx],
+        });
+      }
     }
 
     scoredBuffer.sort(
@@ -104,7 +300,7 @@ export function matchMotif(
         a.deltaE - b.deltaE || a.entry.pen.id.localeCompare(b.entry.pen.id),
     );
 
-    const altCount = Math.min(clampedTopN, poolLen);
+    const altCount = Math.min(clampedTopN, scoredBuffer.length);
     const alternatives: PenCandidate[] = new Array(altCount);
     for (let i = 0; i < altCount; i++) {
       const scored = scoredBuffer[i];
@@ -117,38 +313,29 @@ export function matchMotif(
       };
     }
 
-    const overridePenId = overrides[swatch.label];
-    const overrideEntry =
-      overridePenId !== undefined ? allPensById.get(overridePenId) : undefined;
-
-    if (overrideEntry !== undefined) {
-      const deltaE = ciede2000(swatch.lab, overrideEntry.pen.lab);
-      return {
+    if (assigned !== null) {
+      const count = usageCounts.get(assigned.entry.pen.id) ?? 0;
+      results[sIdx] = {
         swatch,
-        pen: overrideEntry.pen,
-        penSetId: overrideEntry.penSetId,
-        penSetName: overrideEntry.penSetName,
-        deltaE,
-        quality: classifyDeltaE(deltaE).quality,
+        pen: assigned.entry.pen,
+        penSetId: assigned.entry.penSetId,
+        penSetName: assigned.entry.penSetName,
+        deltaE: assigned.deltaE,
+        quality: classifyDeltaE(assigned.deltaE).quality,
         alternatives,
-        isOverride: true,
-        isOverrideUnavailable: !availablePenIds.has(overrideEntry.pen.id),
-        usageCount: 0,
-        isDuplicate: false,
+        isOverride: assigned.isOverride,
+        isOverrideUnavailable: assigned.isOverrideUnavailable,
+        usageCount: count,
+        isDuplicate: count > 1,
       };
-    }
-
-    if (poolLen > 0) {
-      const best = scoredBuffer[0];
-      const quality =
-        alternatives[0]?.quality ?? classifyDeltaE(best.deltaE).quality;
-      return {
+    } else {
+      results[sIdx] = {
         swatch,
-        pen: best.entry.pen,
-        penSetId: best.entry.penSetId,
-        penSetName: best.entry.penSetName,
-        deltaE: best.deltaE,
-        quality,
+        pen: null,
+        penSetId: null,
+        penSetName: null,
+        deltaE: null,
+        quality: null,
         alternatives,
         isOverride: false,
         isOverrideUnavailable: false,
@@ -156,38 +343,9 @@ export function matchMotif(
         isDuplicate: false,
       };
     }
-
-    return {
-      swatch,
-      pen: null,
-      penSetId: null,
-      penSetName: null,
-      deltaE: null,
-      quality: null,
-      alternatives: [],
-      isOverride: false,
-      isOverrideUnavailable: false,
-      usageCount: 0,
-      isDuplicate: false,
-    };
-  });
-
-  const usageCounts = new Map<string, number>();
-  for (const match of preliminaryResults) {
-    if (match.pen !== null) {
-      usageCounts.set(match.pen.id, (usageCounts.get(match.pen.id) ?? 0) + 1);
-    }
   }
 
-  for (const match of preliminaryResults) {
-    if (match.pen !== null) {
-      const count = usageCounts.get(match.pen.id) ?? 0;
-      match.usageCount = count;
-      match.isDuplicate = count > 1;
-    }
-  }
-
-  return preliminaryResults;
+  return results;
 }
 
 /**

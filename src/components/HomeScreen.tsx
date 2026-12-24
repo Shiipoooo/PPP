@@ -1,5 +1,9 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { getMotifStatus, type MotifStatus } from '../lib/colorUi';
+import {
+  formatMotifNumber,
+  getMotifStatus,
+  type MotifStatus,
+} from '../lib/colorUi';
 import type { Book, BookMeta, MotifProgress, UserSettings } from '../lib/types';
 
 type FilterTab = 'all' | 'in-progress' | 'done';
@@ -74,6 +78,7 @@ export function HomeScreen({
   }, [motifEntries]);
 
   const trimmedQuery = searchQuery.trim();
+  const normalizedQuery = trimmedQuery.replace(/\s+/g, '').replace(/[–—]/g, '-');
 
   const filteredEntries = useMemo(() => {
     return motifEntries.filter((entry) => {
@@ -83,18 +88,40 @@ export function HomeScreen({
       if (filterTab === 'done' && entry.status !== 'done') {
         return false;
       }
-      if (trimmedQuery) {
-        return String(entry.motif.number).includes(trimmedQuery);
+      if (normalizedQuery) {
+        const displayRange = formatMotifNumber(entry.motif).replace(/[–—]/g, '-');
+        const startStr = String(entry.motif.number);
+        const endStr =
+          entry.motif.endNumber !== undefined
+            ? String(entry.motif.endNumber)
+            : '';
+        return (
+          displayRange.includes(normalizedQuery) ||
+          startStr.includes(normalizedQuery) ||
+          (endStr !== '' && endStr.includes(normalizedQuery))
+        );
       }
       return true;
     });
-  }, [filterTab, motifEntries, trimmedQuery]);
+  }, [filterTab, motifEntries, normalizedQuery]);
 
-  const parsedJumpNumber = Number.parseInt(trimmedQuery, 10);
+  const parsedJumpNumber = /^\d+$/.test(normalizedQuery)
+    ? Number.parseInt(normalizedQuery, 10)
+    : Number.NaN;
   const exactJumpMotif =
-    trimmedQuery !== '' &&
-    /^\d+$/.test(trimmedQuery) &&
-    currentBook?.motifs.find((m) => m.number === parsedJumpNumber);
+    normalizedQuery !== ''
+      ? currentBook?.motifs.find((m) => {
+          const displayRange = formatMotifNumber(m).replace(/[–—]/g, '-');
+          if (displayRange === normalizedQuery) {
+            return true;
+          }
+          if (Number.isFinite(parsedJumpNumber)) {
+            const end = m.endNumber ?? m.number;
+            return parsedJumpNumber >= m.number && parsedJumpNumber <= end;
+          }
+          return false;
+        })
+      : undefined;
 
   const handleJumpSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -107,8 +134,10 @@ export function HomeScreen({
 
   const selectedBookMeta =
     books.find((book) => book.id === selectedBookId) ?? books[0];
+  const lastMotif = currentBook?.motifs[currentBook.motifs.length - 1];
   const maxMotifNumber =
-    currentBook?.motifs[currentBook.motifs.length - 1]?.number ??
+    lastMotif?.endNumber ??
+    lastMotif?.number ??
     selectedBookMeta?.motifCount ??
     100;
 
@@ -220,8 +249,7 @@ export function HomeScreen({
           <form onSubmit={handleJumpSubmit} className="flex gap-2">
             <input
               type="search"
-              inputMode="numeric"
-              pattern="[0-9]*"
+              inputMode="search"
               aria-label="Motiv-Nummer suchen oder öffnen"
               placeholder={`Motiv-Nr. (1–${maxMotifNumber})`}
               value={searchQuery}
@@ -300,12 +328,15 @@ export function HomeScreen({
                       ? 'border-neutral-400 bg-white text-neutral-900'
                       : 'border-neutral-200 bg-white text-neutral-900';
 
+                const motifLabel = formatMotifNumber(motif);
+                const isSpread = motif.endNumber !== undefined;
+
                 return (
                   <button
                     key={motif.number}
                     type="button"
                     onClick={() => onSelectMotif(motif.number)}
-                    aria-label={`Motiv ${motif.number}, ${
+                    aria-label={`Motiv ${motifLabel}, ${
                       status === 'done'
                         ? 'Fertig'
                         : status === 'in-progress'
@@ -314,8 +345,12 @@ export function HomeScreen({
                     }`}
                     className={`relative flex min-h-[64px] flex-col items-center justify-between overflow-hidden rounded-xl border p-2 text-center shadow-2xs transition hover:border-neutral-400 active:scale-[0.97] ${cardStyle}`}
                   >
-                    <span className="text-base font-bold leading-tight">
-                      {motif.number}
+                    <span
+                      className={`whitespace-nowrap font-bold leading-tight ${
+                        isSpread ? 'text-sm' : 'text-base'
+                      }`}
+                    >
+                      {motifLabel}
                     </span>
 
                     {status === 'done' ? (

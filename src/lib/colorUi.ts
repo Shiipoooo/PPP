@@ -1,4 +1,4 @@
-import type { LabTuple, MatchQuality } from './types';
+import type { LabTuple, MatchQuality, Motif } from './types';
 
 export type MotifStatus = 'open' | 'in-progress' | 'done';
 
@@ -50,6 +50,17 @@ export function getQualityMeta(quality: MatchQuality): QualityMeta {
  */
 export function formatDeltaE(deltaE: number): string {
   return `ΔE ${deltaE.toFixed(1)}`;
+}
+
+/**
+ * Formats a motif number or double-page spread range (e.g. "1" or "1–2").
+ */
+export function formatMotifNumber(
+  motif: Pick<Motif, 'number' | 'endNumber'>,
+): string {
+  return motif.endNumber !== undefined
+    ? `${motif.number}–${motif.endNumber}`
+    : String(motif.number);
 }
 
 /**

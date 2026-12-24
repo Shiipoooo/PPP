@@ -123,7 +123,13 @@ const TEST_POUPEES_BOOK: Book = {
   motifs: [
     {
       number: 1,
-      swatches: [{ label: 'a', hex: '#1B6B8A', lab: [42.1, -14.8, -24.3] }],
+      endNumber: 2,
+      swatches: [
+        { label: '1', hex: '#23201A', lab: [12.38, 0.11, 4.6] },
+        { label: 'z', hex: '#484C47', lab: [31.81, -2.73, 2.41] },
+        { label: 'Ψ', hex: '#1B6B8A', lab: [42.1, -14.8, -24.3] },
+        { label: '≈', hex: '#8C1D40', lab: [30.0, 48.0, 6.0] },
+      ],
     },
   ],
 };
@@ -331,5 +337,113 @@ describe('App Phase 5 UI & Persistence', () => {
       ).not.toBeInTheDocument();
     });
     expect(screen.getByText(/1\/2 Sets aktiv/)).toBeInTheDocument();
+  });
+
+  it('supports double-page spread motifs and extended Unicode symbol labels', async () => {
+    render(<App />);
+
+    const bookSelect = await screen.findByLabelText('Buch auswählen');
+    fireEvent.change(bookSelect, { target: { value: 'petites-poupees' } });
+
+    expect(
+      await screen.findByRole('button', { name: /Motiv 1–2, Offen/ }),
+    ).toBeInTheDocument();
+
+    const searchInput = screen.getByLabelText('Motiv-Nummer suchen oder öffnen');
+    fireEvent.change(searchInput, { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Öffnen' }));
+
+    expect(
+      await screen.findByRole('heading', { name: /Motiv #1–2/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('checkbox', { name: 'Farbe Ψ als fertig markieren' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('checkbox', { name: 'Farbe ≈ als fertig markieren' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Farbe Ψ als fertig markieren' }),
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/1 \/ 4 fertig/)).toBeInTheDocument();
+    });
+
+    cleanup();
+    clearDataCache();
+    render(<App />);
+
+    const reloadedSelect = await screen.findByLabelText('Buch auswählen');
+    fireEvent.change(reloadedSelect, { target: { value: 'petites-poupees' } });
+    expect(
+      await screen.findByRole('button', { name: /Motiv 1–2, In Arbeit 1 von 4/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('assigns distinct pens to identical swatches on the same page and hides used pens from alternatives', async () => {
+    const duplicateSwatchBook: Book = {
+      id: 'disney-princesses',
+      title: 'Disney Princesses',
+      motifs: [
+        {
+          number: 1,
+          swatches: [
+            { label: '1', hex: '#23201A', lab: [12.38, 0.11, 4.6] },
+            { label: '2', hex: '#23201A', lab: [12.38, 0.11, 4.6] },
+          ],
+        },
+      ],
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('manifest.json')) {
+          return new Response(JSON.stringify(TEST_MANIFEST), { status: 200 });
+        }
+        if (url.endsWith('pens/infiart-240.json')) {
+          return new Response(JSON.stringify(TEST_INFIART), { status: 200 });
+        }
+        if (url.endsWith('pens/ohuhu-120.json')) {
+          return new Response(JSON.stringify(TEST_OHUHU), { status: 200 });
+        }
+        if (url.endsWith('books/disney-princesses.json')) {
+          return new Response(JSON.stringify(duplicateSwatchBook), {
+            status: 200,
+          });
+        }
+        return new Response('Not found', { status: 404 });
+      }),
+    );
+
+    render(<App />);
+
+    const motif1Btn = await screen.findByRole('button', {
+      name: /Motiv 1, Offen/,
+    });
+    fireEvent.click(motif1Btn);
+
+    expect(
+      await screen.findByRole('heading', { name: /Motiv #1/ }),
+    ).toBeInTheDocument();
+
+    // Two distinct pens assigned, no duplicate badge
+    expect(screen.getByText('BK 1')).toBeInTheDocument();
+    expect(screen.getByText('GY 2')).toBeInTheDocument();
+    expect(screen.queryByText(/× verwendet/)).not.toBeInTheDocument();
+
+    // Opening SplitCompareModal for swatch 1 should not offer GY 2 (assigned to swatch 2)
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Farbe 1 vergleichen und anpassen',
+      }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Farbvergleich · Feld 1')).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('button', { name: /GY 2/ }),
+    ).not.toBeInTheDocument();
   });
 });

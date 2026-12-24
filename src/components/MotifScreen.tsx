@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useWakeLock } from '../hooks/useWakeLock';
 import {
   formatDeltaE,
+  formatMotifNumber,
   getContrastTextColor,
   getQualityMeta,
 } from '../lib/colorUi';
@@ -93,6 +94,7 @@ export function MotifScreen({
   );
 
   const hasAnyMatchedPen = matches.some((m) => m.pen !== null);
+  const unmatchedCount = matches.filter((m) => m.pen === null).length;
 
   return (
     <div className="min-h-dvh bg-neutral-50 text-neutral-900">
@@ -113,7 +115,7 @@ export function MotifScreen({
                 {book.title}
               </p>
               <h1 className="truncate text-base font-bold text-neutral-900">
-                Motiv #{motif.number}{' '}
+                Motiv #{formatMotifNumber(motif)}{' '}
                 <span className="font-semibold text-neutral-500">
                   · {checkedCount} / {motif.swatches.length} fertig
                 </span>
@@ -196,6 +198,32 @@ export function MotifScreen({
             <p className="text-xs leading-relaxed text-amber-900">
               Mit den aktuellen Set-, Tag- oder Leer-Filtern steht kein Stift für
               das Matching bereit.
+            </p>
+            <div>
+              <button
+                type="button"
+                onClick={onOpenPenManager}
+                className="min-h-[44px] rounded-xl bg-neutral-900 px-4 py-2 text-xs font-semibold text-white transition active:scale-[0.98]"
+              >
+                Meine Stifte anpassen
+              </button>
+            </div>
+          </div>
+        )}
+
+        {hasAnyMatchedPen && unmatchedCount > 0 && (
+          <div
+            role="status"
+            className="flex flex-col gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+          >
+            <p className="font-semibold">
+              Zu wenige aktive Stifte für alle Felder
+            </p>
+            <p className="text-xs leading-relaxed text-amber-900">
+              Jeder Stift wird pro Motiv höchstens einmal verwendet. Für{' '}
+              {unmatchedCount}{' '}
+              {unmatchedCount === 1 ? 'Feld fehlt' : 'Felder fehlen'} noch freie
+              Stifte.
             </p>
             <div>
               <button
@@ -301,7 +329,9 @@ export function MotifScreen({
                         </>
                       ) : (
                         <p className="text-sm font-medium text-neutral-500">
-                          Kein passender Stift aktiv
+                          {hasAnyMatchedPen
+                            ? 'Kein freier Stift mehr verfügbar'
+                            : 'Kein passender Stift aktiv'}
                         </p>
                       )}
                     </div>

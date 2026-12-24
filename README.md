@@ -31,7 +31,7 @@ Derzeit sind folgende Daten im öffentlichen Projekt enthalten:
 
 | Kategorie | Inhalte |
 | --- | --- |
-| Bücher | Disney Princesses; Petites Poupées |
+| Bücher | Disney Princesses; Disney Princesses – Tome 2; Petites Poupées |
 | Stift-Sets | Infiart 240; Languo 90; Ohuhu 120; Funnastic 24; Guangna 288 |
 
 Die Daten liegen ausschließlich als kleine JSON-Dateien in `public/data/`.

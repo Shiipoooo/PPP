@@ -84,7 +84,7 @@ describe('matchMotif', () => {
     }
   });
 
-  it('detects duplicate pen usage across swatches (both automatic and override)', () => {
+  it('assigns unique pens per motif, respects manual overrides, and still annotates explicit duplicate overrides', () => {
     const swatches = [
       makeSwatch('1', [50, 40, 20]),
       makeSwatch('2', [50.02, 40, 20]),
@@ -92,7 +92,8 @@ describe('matchMotif', () => {
       makeSwatch('4', [85, -5, 75]),
     ];
 
-    const results = matchMotif(swatches, {
+    // 1 & 2 are nearly identical, 4 manually reserves B1 so 3 must avoid B1.
+    const uniqueResults = matchMotif(swatches, {
       penSets: [setA],
       activeSetIds: ['set-a'],
       overrides: {
@@ -100,20 +101,119 @@ describe('matchMotif', () => {
       },
     });
 
-    expect(results[0].pen?.id).toBe('set-a:R1');
-    expect(results[1].pen?.id).toBe('set-a:R1');
-    expect(results[0].usageCount).toBe(2);
-    expect(results[0].isDuplicate).toBe(true);
-    expect(results[1].usageCount).toBe(2);
-    expect(results[1].isDuplicate).toBe(true);
+    expect(uniqueResults[0].pen?.id).not.toBe(uniqueResults[1].pen?.id);
+    expect(uniqueResults[0].usageCount).toBe(1);
+    expect(uniqueResults[0].isDuplicate).toBe(false);
+    expect(uniqueResults[1].usageCount).toBe(1);
+    expect(uniqueResults[1].isDuplicate).toBe(false);
 
-    expect(results[2].pen?.id).toBe('set-a:B1');
-    expect(results[3].pen?.id).toBe('set-a:B1');
-    expect(results[2].usageCount).toBe(2);
-    expect(results[2].isDuplicate).toBe(true);
-    expect(results[3].usageCount).toBe(2);
-    expect(results[3].isDuplicate).toBe(true);
-    expect(results[3].isOverride).toBe(true);
+    expect(uniqueResults[3].pen?.id).toBe('set-a:B1');
+    expect(uniqueResults[3].isOverride).toBe(true);
+    expect(uniqueResults[3].usageCount).toBe(1);
+    expect(uniqueResults[3].isDuplicate).toBe(false);
+
+    expect(uniqueResults[2].pen?.id).toBe('set-a:B2');
+    expect(uniqueResults[2].usageCount).toBe(1);
+    expect(uniqueResults[2].isDuplicate).toBe(false);
+
+    // Explicit duplicate manual overrides remain visible and annotated.
+    const duplicateOverrideResults = matchMotif(swatches, {
+      penSets: [setA],
+      activeSetIds: ['set-a'],
+      overrides: {
+        '3': 'set-a:B1',
+        '4': 'set-a:B1',
+      },
+    });
+
+    expect(duplicateOverrideResults[2].pen?.id).toBe('set-a:B1');
+    expect(duplicateOverrideResults[3].pen?.id).toBe('set-a:B1');
+    expect(duplicateOverrideResults[2].usageCount).toBe(2);
+    expect(duplicateOverrideResults[2].isDuplicate).toBe(true);
+    expect(duplicateOverrideResults[3].usageCount).toBe(2);
+    expect(duplicateOverrideResults[3].isDuplicate).toBe(true);
+    expect(
+      duplicateOverrideResults[2].alternatives.map((a) => a.pen.id),
+    ).not.toContain('set-a:B1');
+    expect(
+      duplicateOverrideResults[3].alternatives.map((a) => a.pen.id),
+    ).not.toContain('set-a:B1');
+  });
+
+  it('finds the globally optimal unique assignment instead of greedy matching', () => {
+    const optimalSet: PenSet = {
+      id: 'opt',
+      name: 'Opt Set',
+      pens: [
+        makePen('opt', 'A', [50, 0, 0]),
+        makePen('opt', 'B', [54, 0, 0]),
+        makePen('opt', 'C', [95, 0, 0]),
+      ],
+    };
+    const swatches = [
+      makeSwatch('1', [51, 0, 0]), // greedy picks A (d=1), leaving 2 with B (d=6) -> total 7
+      makeSwatch('2', [48, 0, 0]), // optimal picks A (d=2) and 1 picks B (d=3) -> total 5
+    ];
+
+    const results = matchMotif(swatches, {
+      penSets: [optimalSet],
+      activeSetIds: ['opt'],
+    });
+
+    expect(results[0].pen?.id).toBe('opt:B');
+    expect(results[1].pen?.id).toBe('opt:A');
+    expect(results[0].isDuplicate).toBe(false);
+    expect(results[1].isDuplicate).toBe(false);
+  });
+
+  it('excludes pens assigned to other swatches from alternatives while keeping the swatch own pen', () => {
+    const swatches = [
+      makeSwatch('1', [50, 40, 20]),
+      makeSwatch('2', [50.02, 40, 20]),
+    ];
+
+    const results = matchMotif(swatches, {
+      penSets: [setA],
+      activeSetIds: ['set-a'],
+    });
+
+    const pen0 = results[0].pen!.id;
+    const pen1 = results[1].pen!.id;
+    expect(pen0).not.toBe(pen1);
+
+    const alts0 = results[0].alternatives.map((a) => a.pen.id);
+    const alts1 = results[1].alternatives.map((a) => a.pen.id);
+    expect(alts0).toContain(pen0);
+    expect(alts0).not.toContain(pen1);
+    expect(alts1).toContain(pen1);
+    expect(alts1).not.toContain(pen0);
+  });
+
+  it('leaves excess swatches unmatched when fewer active pens than swatches exist', () => {
+    const tinySet: PenSet = {
+      id: 'tiny',
+      name: 'Tiny Set',
+      pens: [makePen('tiny', 'P 1', [50, 0, 0]), makePen('tiny', 'P 2', [80, 0, 0])],
+    };
+    const swatches = [
+      makeSwatch('1', [50, 0, 0]),
+      makeSwatch('2', [60, 0, 0]),
+      makeSwatch('3', [80, 0, 0]),
+      makeSwatch('4', [10, 0, 0]),
+    ];
+
+    const results = matchMotif(swatches, {
+      penSets: [tinySet],
+      activeSetIds: ['tiny'],
+    });
+
+    const matched = results.filter((r) => r.pen !== null);
+    const unmatched = results.filter((r) => r.pen === null);
+    expect(matched).toHaveLength(2);
+    expect(unmatched).toHaveLength(2);
+    expect(new Set(matched.map((r) => r.pen?.id)).size).toBe(2);
+    expect(results.find((r) => r.swatch.label === '1')?.pen?.id).toBe('tiny:P1');
+    expect(results.find((r) => r.swatch.label === '3')?.pen?.id).toBe('tiny:P2');
   });
 
   it('filters out disabled pens and excluded tags (metallic, neon)', () => {
@@ -231,6 +331,7 @@ describe('matchMotif', () => {
     const elapsedMs = performance.now() - start;
 
     expect(results).toHaveLength(27);
+    expect(new Set(results.map((r) => r.pen?.id)).size).toBe(27);
     expect(elapsedMs).toBeLessThan(100);
   });
 });
@@ -242,7 +343,7 @@ describe('buildShoppingList & comparePenCodes', () => {
     expect(sorted).toEqual(['M 2', 'M 12', 'R 1', 'R 2', 'R 10']);
   });
 
-  it('groups pens by penSet.name, merges duplicate labels, and sorts naturally', () => {
+  it('groups pens by penSet.name, keeps unique assignments separate, merges explicit duplicate overrides, and sorts naturally', () => {
     const setInfiart: PenSet = {
       id: 'infiart',
       name: 'Infiart 240',
@@ -260,28 +361,50 @@ describe('buildShoppingList & comparePenCodes', () => {
     const swatches = [
       makeSwatch('3', [50, 40, 20]),
       makeSwatch('5', [85, -5, 75]),
-      makeSwatch('7', [50.01, 40, 20]),
-      makeSwatch('9', [30, 5, -40]),
+      makeSwatch('7', [30, 5, -40]),
     ];
 
-    const matches = matchMotif(swatches, {
+    const uniqueMatches = matchMotif(swatches, {
       penSets: [setInfiart, setOhuhu],
       activeSetIds: ['infiart', 'ohuhu'],
     });
+    const uniqueGroups = buildShoppingList(uniqueMatches);
+    expect(uniqueGroups.map((g) => g.penSetName)).toEqual([
+      'Infiart 240',
+      'Ohuhu 120',
+    ]);
+    expect(uniqueGroups[0].items.map((item) => item.pen.code)).toEqual([
+      'R 2',
+      'R 10',
+    ]);
+    expect(uniqueGroups[0].items[0].labels).toEqual(['7']);
+    expect(uniqueGroups[0].items[1].labels).toEqual(['3']);
+    expect(uniqueGroups[1].items.map((item) => item.pen.code)).toEqual(['B 5']);
+    expect(uniqueGroups[1].items[0].labels).toEqual(['5']);
 
-    const groups = buildShoppingList(matches);
+    const dupMatches = matchMotif(
+      [...swatches, makeSwatch('9', [50.01, 40, 20])],
+      {
+        penSets: [setInfiart, setOhuhu],
+        activeSetIds: ['infiart', 'ohuhu'],
+        overrides: {
+          '3': 'infiart:R10',
+          '9': 'infiart:R10',
+        },
+      },
+    );
 
+    const groups = buildShoppingList(dupMatches);
     expect(groups.map((g) => g.penSetName)).toEqual([
       'Infiart 240',
       'Ohuhu 120',
     ]);
-
     expect(groups[0].items.map((item) => item.pen.code)).toEqual([
       'R 2',
       'R 10',
     ]);
-    expect(groups[0].items[0].labels).toEqual(['9']);
-    expect(groups[0].items[1].labels).toEqual(['3', '7']);
+    expect(groups[0].items[0].labels).toEqual(['7']);
+    expect(groups[0].items[1].labels).toEqual(['3', '9']);
     expect(groups[1].items.map((item) => item.pen.code)).toEqual(['B 5']);
     expect(groups[1].items[0].labels).toEqual(['5']);
   });

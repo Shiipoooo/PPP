@@ -42,6 +42,7 @@ export interface Swatch {
 
 export interface Motif {
   number: number;
+  endNumber?: number;
   swatches: Swatch[];
 }
 

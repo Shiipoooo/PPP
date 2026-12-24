@@ -40,6 +40,12 @@
       "file": "books/disney-princesses.json"
     },
     {
+      "id": "disney-princesses-tome-2",
+      "title": "Disney Princesses – Tome 2",
+      "motifCount": 74,
+      "file": "books/disney-princesses-tome-2.json"
+    },
+    {
       "id": "petites-poupees",
       "title": "Petites Poupées",
       "motifCount": 40,
