@@ -104,6 +104,15 @@ def validate_all() -> None:
             assert min_sw <= len(swatches) <= max_sw, (
                 f"Implausible swatch count for {book_id} #{idx}: {len(swatches)}"
             )
+            assert swatches[0]["label"] == "1", (
+                f"Expected first swatch label '1' in {book_id} #{idx}, got '{swatches[0]['label']}'"
+            )
+            assert swatches[0]["hex"] == "#000000", (
+                f"Expected first swatch hex '#000000' in {book_id} #{idx}, got '{swatches[0]['hex']}'"
+            )
+            assert isinstance(swatches[0]["lab"], list) and len(swatches[0]["lab"]) == 3 and all(v == 0 for v in swatches[0]["lab"]), (
+                f"Expected first swatch lab [0, 0, 0] in {book_id} #{idx}, got {swatches[0]['lab']}"
+            )
 
             seen_labels: set[str] = set()
             prev_order_idx = -1

@@ -446,4 +446,116 @@ describe('App Phase 5 UI & Persistence', () => {
       within(dialog).queryByRole('button', { name: /GY 2/ }),
     ).not.toBeInTheDocument();
   });
+
+  it('marks all colors done via the Done button, moves motif to Fertig, persists reload, and supports undo', async () => {
+    render(<App />);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Motiv 1, Offen/ }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: /Motiv #1/ }),
+    ).toBeInTheDocument();
+
+    // Mark color 1 individually first (partial progress)
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Farbe 1 als fertig markieren' }),
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/1 \/ 2 fertig/)).toBeInTheDocument();
+    });
+
+    // Click Done button to complete the whole page
+    fireEvent.click(
+      screen.getByRole('button', { name: '✓ Fertig – Alle Farben abhaken' }),
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/2 \/ 2 fertig/)).toBeInTheDocument();
+    });
+    expect(screen.getByText('✓ Seite fertig')).toBeInTheDocument();
+
+    // Navigate back via completion bar button and confirm it's in Fertig
+    fireEvent.click(screen.getByRole('button', { name: 'Zur Übersicht' }));
+    expect(
+      await screen.findByRole('button', { name: /Motiv 1, Fertig/ }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Fertig \(1\)/ }));
+    expect(
+      screen.getByRole('button', { name: /Motiv 1, Fertig/ }),
+    ).toBeInTheDocument();
+
+    // Reload and verify persistence
+    cleanup();
+    clearDataCache();
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /Fertig \(1\)/ }));
+    expect(
+      screen.getByRole('button', { name: /Motiv 1, Fertig/ }),
+    ).toBeInTheDocument();
+
+    // Open motif 2 (open), mark done, then undo back to 0 / 1
+    fireEvent.click(screen.getByRole('button', { name: /Alle \(2\)/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Motiv 2, Offen/ }));
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: '✓ Fertig – Alle Farben abhaken',
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.getByText('✓ Seite fertig')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Rückgängig' }));
+    await waitFor(() => {
+      expect(screen.getByText(/0 \/ 1 fertig/)).toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole('button', { name: '✓ Fertig – Alle Farben abhaken' }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows only black pens for swatch 1 and displays empty-black warning when disabled', async () => {
+    render(<App />);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Motiv 1, Offen/ }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: /Motiv #1/ }),
+    ).toBeInTheDocument();
+
+    // Open SplitCompareModal for swatch 1 (black)
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Farbe 1 vergleichen und anpassen',
+      }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Farbvergleich · Feld 1')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: /BK 1/ })).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('button', { name: /GY 2/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('button', { name: /R 23/ }),
+    ).not.toBeInTheDocument();
+
+    // Mark BK 1 as empty and close modal
+    fireEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Stift als leer markieren',
+      }),
+    );
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Vergleich schließen' }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText('Kein schwarzer Stift verfügbar').length,
+      ).toBeGreaterThanOrEqual(1);
+    });
+    expect(
+      screen.getByText(/Für Farbe 1 werden nur schwarze Stifte verwendet/),
+    ).toBeInTheDocument();
+  });
 });

@@ -10,6 +10,7 @@ import {
   getDisabledPens,
   getStoredSettings,
   saveSettings,
+  setCheckedLabels,
   setMotifOverride,
   toggleCheckedLabel,
   toggleDisabledPen,
@@ -258,6 +259,14 @@ export function App() {
     [upsertMotifProgress],
   );
 
+  const handleSetCheckedLabels = useCallback(
+    async (bookId: string, motifNumber: number, labels: string[]) => {
+      const updated = await setCheckedLabels(bookId, motifNumber, labels);
+      upsertMotifProgress(updated);
+    },
+    [upsertMotifProgress],
+  );
+
   const handleSelectOverride = useCallback(
     async (bookId: string, motifNumber: number, label: string, penId: string) => {
       const updated = await setMotifOverride(bookId, motifNumber, label, penId);
@@ -334,6 +343,7 @@ export function App() {
         />
       ) : screen === 'motif' && currentBook && selectedMotif ? (
         <MotifScreen
+          key={`${currentBook.id}:${selectedMotif.number}`}
           book={currentBook}
           motif={selectedMotif}
           penSets={penSets}
@@ -361,6 +371,13 @@ export function App() {
               currentBook.id,
               selectedMotif.number,
               label,
+            );
+          }}
+          onSetCheckedLabels={(labels) => {
+            void handleSetCheckedLabels(
+              currentBook.id,
+              selectedMotif.number,
+              labels,
             );
           }}
           onSelectOverride={(label, penId) => {

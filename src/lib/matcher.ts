@@ -10,6 +10,20 @@ import type {
 } from './types';
 
 export const DEFAULT_TOP_ALTERNATIVES = 8;
+export const BLACK_MAX_L = 15;
+export const BLACK_MAX_CHROMA = 8;
+
+export function isBlackLab(lab: readonly [number, number, number]): boolean {
+  return lab[0] <= BLACK_MAX_L && Math.hypot(lab[1], lab[2]) <= BLACK_MAX_CHROMA;
+}
+
+export function isBlackPen(pen: Pen): boolean {
+  return isBlackLab(pen.lab);
+}
+
+export function isBlackOnlySwatch(swatch: Swatch, index: number): boolean {
+  return index === 0 && swatch.label === '1' && isBlackLab(swatch.lab);
+}
 
 export interface MatchMotifOptions {
   penSets: PenSet[];
@@ -181,9 +195,15 @@ export function matchMotif(
   const swatchCount = swatches.length;
   const poolLen = availablePool.length;
 
+  const isBlackSwatchFlags = swatches.map((swatch, idx) =>
+    isBlackOnlySwatch(swatch, idx),
+  );
+  const hasBlackOnlySwatch = isBlackSwatchFlags.some(Boolean);
+
   const overrideEntries: Array<PoolEntry | undefined> = new Array(swatchCount);
   const reservedPenIds = new Set<string>();
-  const autoSwatchIndices: number[] = [];
+  const blackAutoIndices: number[] = [];
+  const regularAutoIndices: number[] = [];
 
   for (let sIdx = 0; sIdx < swatchCount; sIdx++) {
     const overridePenId = overrides[swatches[sIdx].label];
@@ -192,8 +212,10 @@ export function matchMotif(
     if (overrideEntry !== undefined) {
       overrideEntries[sIdx] = overrideEntry;
       reservedPenIds.add(overrideEntry.pen.id);
+    } else if (isBlackSwatchFlags[sIdx]) {
+      blackAutoIndices.push(sIdx);
     } else {
-      autoSwatchIndices.push(sIdx);
+      regularAutoIndices.push(sIdx);
     }
   }
 
@@ -208,27 +230,6 @@ export function matchMotif(
       );
     }
   }
-
-  const freePoolIndices: number[] = [];
-  for (let pIdx = 0; pIdx < poolLen; pIdx++) {
-    if (!reservedPenIds.has(availablePool[pIdx].pen.id)) {
-      freePoolIndices.push(pIdx);
-    }
-  }
-
-  const autoCount = autoSwatchIndices.length;
-  const freeCount = freePoolIndices.length;
-  const autoCosts = new Float64Array(autoCount * freeCount);
-  for (let aIdx = 0; aIdx < autoCount; aIdx++) {
-    const rowOffset = autoSwatchIndices[aIdx] * poolLen;
-    const autoRowOffset = aIdx * freeCount;
-    for (let fIdx = 0; fIdx < freeCount; fIdx++) {
-      autoCosts[autoRowOffset + fIdx] =
-        allCosts[rowOffset + freePoolIndices[fIdx]];
-    }
-  }
-
-  const assignment = solveMinCostAssignment(autoCosts, autoCount, freeCount);
 
   const assignedEntries: Array<{
     entry: PoolEntry;
@@ -250,17 +251,93 @@ export function matchMotif(
     }
   }
 
-  for (let aIdx = 0; aIdx < autoCount; aIdx++) {
-    const col = assignment[aIdx];
-    if (col !== -1) {
-      const sIdx = autoSwatchIndices[aIdx];
-      const pIdx = freePoolIndices[col];
-      assignedEntries[sIdx] = {
-        entry: availablePool[pIdx],
-        deltaE: autoCosts[aIdx * freeCount + col],
-        isOverride: false,
-        isOverrideUnavailable: false,
-      };
+  // Stage 1: match black-only auto swatches strictly against free black pens
+  if (blackAutoIndices.length > 0) {
+    const freeBlackPoolIndices: number[] = [];
+    for (let pIdx = 0; pIdx < poolLen; pIdx++) {
+      const entry = availablePool[pIdx];
+      if (!reservedPenIds.has(entry.pen.id) && isBlackPen(entry.pen)) {
+        freeBlackPoolIndices.push(pIdx);
+      }
+    }
+
+    const blackCount = blackAutoIndices.length;
+    const freeBlackCount = freeBlackPoolIndices.length;
+    const blackCosts = new Float64Array(blackCount * freeBlackCount);
+    for (let bIdx = 0; bIdx < blackCount; bIdx++) {
+      const rowOffset = blackAutoIndices[bIdx] * poolLen;
+      const blackRowOffset = bIdx * freeBlackCount;
+      for (let fIdx = 0; fIdx < freeBlackCount; fIdx++) {
+        blackCosts[blackRowOffset + fIdx] =
+          allCosts[rowOffset + freeBlackPoolIndices[fIdx]];
+      }
+    }
+
+    const blackAssignment = solveMinCostAssignment(
+      blackCosts,
+      blackCount,
+      freeBlackCount,
+    );
+    for (let bIdx = 0; bIdx < blackCount; bIdx++) {
+      const col = blackAssignment[bIdx];
+      if (col !== -1) {
+        const sIdx = blackAutoIndices[bIdx];
+        const pIdx = freeBlackPoolIndices[col];
+        const entry = availablePool[pIdx];
+        reservedPenIds.add(entry.pen.id);
+        assignedEntries[sIdx] = {
+          entry,
+          deltaE: blackCosts[bIdx * freeBlackCount + col],
+          isOverride: false,
+          isOverrideUnavailable: false,
+        };
+      }
+    }
+  }
+
+  // Stage 2: match regular auto swatches, reserving black pens when swatch '1' is present
+  if (regularAutoIndices.length > 0) {
+    const freeRegularPoolIndices: number[] = [];
+    for (let pIdx = 0; pIdx < poolLen; pIdx++) {
+      const entry = availablePool[pIdx];
+      if (reservedPenIds.has(entry.pen.id)) {
+        continue;
+      }
+      if (hasBlackOnlySwatch && isBlackPen(entry.pen)) {
+        continue;
+      }
+      freeRegularPoolIndices.push(pIdx);
+    }
+
+    const regularCount = regularAutoIndices.length;
+    const freeRegularCount = freeRegularPoolIndices.length;
+    const regularCosts = new Float64Array(regularCount * freeRegularCount);
+    for (let rIdx = 0; rIdx < regularCount; rIdx++) {
+      const rowOffset = regularAutoIndices[rIdx] * poolLen;
+      const regularRowOffset = rIdx * freeRegularCount;
+      for (let fIdx = 0; fIdx < freeRegularCount; fIdx++) {
+        regularCosts[regularRowOffset + fIdx] =
+          allCosts[rowOffset + freeRegularPoolIndices[fIdx]];
+      }
+    }
+
+    const regularAssignment = solveMinCostAssignment(
+      regularCosts,
+      regularCount,
+      freeRegularCount,
+    );
+    for (let rIdx = 0; rIdx < regularCount; rIdx++) {
+      const col = regularAssignment[rIdx];
+      if (col !== -1) {
+        const sIdx = regularAutoIndices[rIdx];
+        const pIdx = freeRegularPoolIndices[col];
+        assignedEntries[sIdx] = {
+          entry: availablePool[pIdx],
+          deltaE: regularCosts[rIdx * freeRegularCount + col],
+          isOverride: false,
+          isOverrideUnavailable: false,
+        };
+      }
     }
   }
 
@@ -280,11 +357,23 @@ export function matchMotif(
     const assigned = assignedEntries[sIdx];
     const assignedPenId = assigned?.entry.pen.id ?? null;
     const rowOffset = sIdx * poolLen;
+    const requireBlack = isBlackSwatchFlags[sIdx];
 
     scoredBuffer.length = 0;
     for (let pIdx = 0; pIdx < poolLen; pIdx++) {
       const entry = availablePool[pIdx];
       const penId = entry.pen.id;
+      if (requireBlack && !isBlackPen(entry.pen)) {
+        continue;
+      }
+      if (
+        !requireBlack &&
+        hasBlackOnlySwatch &&
+        isBlackPen(entry.pen) &&
+        assignedPenId !== penId
+      ) {
+        continue;
+      }
       const usedCount = usageCounts.get(penId) ?? 0;
       const maxAllowed = assignedPenId === penId ? 1 : 0;
       if (usedCount <= maxAllowed) {

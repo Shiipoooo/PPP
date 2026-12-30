@@ -6,7 +6,11 @@ import {
   getContrastTextColor,
   getQualityMeta,
 } from '../lib/colorUi';
-import { buildShoppingList, matchMotif } from '../lib/matcher';
+import {
+  buildShoppingList,
+  isBlackOnlySwatch,
+  matchMotif,
+} from '../lib/matcher';
 import type {
   Book,
   Motif,
@@ -29,6 +33,7 @@ interface MotifScreenProps {
   onBack: () => void;
   onOpenPenManager: () => void;
   onToggleCheckedLabel: (label: string) => void;
+  onSetCheckedLabels: (labels: string[]) => void;
   onSelectOverride: (label: string, penId: string) => void;
   onClearOverride: (label: string) => void;
   onToggleDisabledPen: (penId: string) => void;
@@ -44,12 +49,16 @@ export function MotifScreen({
   onBack,
   onOpenPenManager,
   onToggleCheckedLabel,
+  onSetCheckedLabels,
   onSelectOverride,
   onClearOverride,
   onToggleDisabledPen,
 }: MotifScreenProps) {
   const [activeTab, setActiveTab] = useState<MotifViewTab>('legend');
   const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
+  const [undoCheckedLabels, setUndoCheckedLabels] = useState<string[] | null>(
+    null,
+  );
   const wakeLock = useWakeLock();
 
   const matches = useMemo(
@@ -93,8 +102,15 @@ export function MotifScreen({
     [matches, selectedLabel],
   );
 
+  const isAllDone =
+    motif.swatches.length > 0 && checkedCount >= motif.swatches.length;
+
   const hasAnyMatchedPen = matches.some((m) => m.pen !== null);
   const unmatchedCount = matches.filter((m) => m.pen === null).length;
+  const unmatchedBlackCount = matches.filter(
+    (m, idx) => m.pen === null && isBlackOnlySwatch(m.swatch, idx),
+  ).length;
+  const unmatchedRegularCount = unmatchedCount - unmatchedBlackCount;
 
   return (
     <div className="min-h-dvh bg-neutral-50 text-neutral-900">
@@ -189,6 +205,50 @@ export function MotifScreen({
       </header>
 
       <main className="mx-auto flex max-w-lg flex-col gap-3 px-4 pt-3 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        {motif.swatches.length > 0 &&
+          (isAllDone ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-950"
+            >
+              <span className="font-semibold text-emerald-800">
+                ✓ Seite fertig
+              </span>
+              <div className="flex items-center gap-2">
+                {undoCheckedLabels !== null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSetCheckedLabels(undoCheckedLabels);
+                      setUndoCheckedLabels(null);
+                    }}
+                    className="min-h-[44px] rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 transition hover:bg-emerald-100 active:scale-[0.98]"
+                  >
+                    Rückgängig
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="min-h-[44px] rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-800 active:scale-[0.98]"
+                >
+                  Zur Übersicht
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setUndoCheckedLabels([...progress.checkedLabels]);
+                onSetCheckedLabels(motif.swatches.map((s) => s.label));
+              }}
+              className="min-h-[44px] w-full rounded-2xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-emerald-700 active:scale-[0.98]"
+            >
+              ✓ Fertig – Alle Farben abhaken
+            </button>
+          ))}
+
         {!hasAnyMatchedPen && (
           <div
             role="status"
@@ -211,7 +271,32 @@ export function MotifScreen({
           </div>
         )}
 
-        {hasAnyMatchedPen && unmatchedCount > 0 && (
+        {hasAnyMatchedPen &&
+          unmatchedBlackCount > 0 &&
+          unmatchedRegularCount === 0 && (
+            <div
+              role="status"
+              className="flex flex-col gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+            >
+              <p className="font-semibold">Kein schwarzer Stift verfügbar</p>
+              <p className="text-xs leading-relaxed text-amber-900">
+                Für Farbe 1 werden nur schwarze Stifte verwendet. Aktiviere ein
+                Set mit schwarzem Stift oder reaktiviere deinen schwarzen Stift
+                unter „Meine Stifte“.
+              </p>
+              <div>
+                <button
+                  type="button"
+                  onClick={onOpenPenManager}
+                  className="min-h-[44px] rounded-xl bg-neutral-900 px-4 py-2 text-xs font-semibold text-white transition active:scale-[0.98]"
+                >
+                  Meine Stifte anpassen
+                </button>
+              </div>
+            </div>
+          )}
+
+        {hasAnyMatchedPen && unmatchedRegularCount > 0 && (
           <div
             role="status"
             className="flex flex-col gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
@@ -221,9 +306,12 @@ export function MotifScreen({
             </p>
             <p className="text-xs leading-relaxed text-amber-900">
               Jeder Stift wird pro Motiv höchstens einmal verwendet. Für{' '}
-              {unmatchedCount}{' '}
-              {unmatchedCount === 1 ? 'Feld fehlt' : 'Felder fehlen'} noch freie
-              Stifte.
+              {unmatchedRegularCount}{' '}
+              {unmatchedRegularCount === 1 ? 'Feld fehlt' : 'Felder fehlen'}{' '}
+              noch freie Stifte.
+              {unmatchedBlackCount > 0
+                ? ' Zusätzlich ist kein schwarzer Stift für Farbe 1 verfügbar.'
+                : ''}
             </p>
             <div>
               <button
@@ -239,11 +327,12 @@ export function MotifScreen({
 
         {activeTab === 'legend' ? (
           <ul aria-label="Farblegende" className="flex flex-col gap-2.5">
-            {matches.map((match) => {
+            {matches.map((match, idx) => {
               const isChecked = checkedSet.has(match.swatch.label);
               const labelColor = getContrastTextColor(match.swatch.lab);
               const qualityMeta =
                 match.quality !== null ? getQualityMeta(match.quality) : null;
+              const isBlackOnly = isBlackOnlySwatch(match.swatch, idx);
 
               return (
                 <li
@@ -329,9 +418,11 @@ export function MotifScreen({
                         </>
                       ) : (
                         <p className="text-sm font-medium text-neutral-500">
-                          {hasAnyMatchedPen
-                            ? 'Kein freier Stift mehr verfügbar'
-                            : 'Kein passender Stift aktiv'}
+                          {isBlackOnly
+                            ? 'Kein schwarzer Stift verfügbar'
+                            : hasAnyMatchedPen
+                              ? 'Kein freier Stift mehr verfügbar'
+                              : 'Kein passender Stift aktiv'}
                         </p>
                       )}
                     </div>
@@ -342,7 +433,10 @@ export function MotifScreen({
                     role="checkbox"
                     aria-checked={isChecked}
                     aria-label={`Farbe ${match.swatch.label} als fertig markieren`}
-                    onClick={() => onToggleCheckedLabel(match.swatch.label)}
+                    onClick={() => {
+                      setUndoCheckedLabels(null);
+                      onToggleCheckedLabel(match.swatch.label);
+                    }}
                     className={`flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center self-center rounded-xl border transition active:scale-[0.95] ${
                       isChecked
                         ? 'border-emerald-600 bg-emerald-600 text-white'

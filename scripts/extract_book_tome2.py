@@ -1375,9 +1375,15 @@ def extract_tome2(
 
         swatches_json = []
         swatches_review = []
-        for lbl, rgb, conf, margin, crop_uri, kind in zip(labels, all_rgbs, confs, margins, all_crops, kinds):
-            hex_val = rgb_to_hex(rgb)
-            lab_val = srgb_to_lab(rgb)
+        for sw_idx, (lbl, rgb, conf, margin, crop_uri, kind) in enumerate(zip(labels, all_rgbs, confs, margins, all_crops, kinds)):
+            if sw_idx == 0 and lbl == "1":
+                hex_val = "#000000"
+                lab_val = [0.0, 0.0, 0.0]
+                text_color = "#ffffff"
+            else:
+                hex_val = rgb_to_hex(rgb)
+                lab_val = srgb_to_lab(rgb)
+                text_color = eb._contrast_text_color(rgb)
             swatches_json.append({"label": lbl, "hex": hex_val, "lab": lab_val})
             swatches_review.append({
                 "label": lbl,
@@ -1387,7 +1393,7 @@ def extract_tome2(
                 "margin": margin,
                 "kind": kind,
                 "cropUri": crop_uri,
-                "textColor": eb._contrast_text_color(rgb),
+                "textColor": text_color,
             })
 
         motif_obj: dict = {"number": m["number"]}

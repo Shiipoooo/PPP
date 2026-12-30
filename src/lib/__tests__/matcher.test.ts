@@ -1,6 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildShoppingList, comparePenCodes, matchMotif } from '../matcher';
-import type { Pen, PenSet, Swatch } from '../types';
+import {
+  buildShoppingList,
+  comparePenCodes,
+  isBlackLab,
+  isBlackOnlySwatch,
+  isBlackPen,
+  matchMotif,
+} from '../matcher';
+import type { Book, Manifest, Pen, PenSet, Swatch } from '../types';
 
 function makePen(
   setId: string,
@@ -432,5 +441,154 @@ describe('buildShoppingList & comparePenCodes', () => {
     expect(list).toHaveLength(1);
     expect(list[0].items[0].isUnavailable).toBe(true);
     expect(list[0].items[0].labels).toEqual(['1']);
+  });
+});
+
+describe('black-only matching for swatch 1', () => {
+  const blackSet: PenSet = {
+    id: 'black-set',
+    name: 'Black Test Set',
+    pens: [
+      makePen('black-set', 'S 119', [0.47, 1.23, -2.56]), // true black
+      makePen('black-set', '611', [7.1, 2.04, -4.01]), // true black
+      makePen('black-set', '120', [8.9, -0.57, -3.64]), // true black
+      makePen('black-set', 'BG-117', [18.59, 4.39, 2.37]), // dark grey (L* > 15)
+      makePen('black-set', 'O 1115', [14.73, 25.34, 20.86]), // dark brown (C* > 8)
+      makePen('black-set', 'P 4100', [7.29, 18.13, -34.03]), // deep blue (C* > 8)
+      makePen('black-set', 'P 497', [42.3, 0.2, -1.4]), // mid grey
+    ],
+  };
+
+  it('classifies true black vs dark grey, brown, and deep blue boundaries accurately', () => {
+    expect(isBlackLab([0, 0, 0])).toBe(true);
+    expect(isBlackLab([15, 0, 8])).toBe(true);
+    expect(isBlackLab([15.01, 0, 0])).toBe(false);
+    expect(isBlackLab([10, 0, 8.01])).toBe(false);
+
+    expect(isBlackPen(blackSet.pens[0])).toBe(true); // S 119
+    expect(isBlackPen(blackSet.pens[1])).toBe(true); // 611
+    expect(isBlackPen(blackSet.pens[2])).toBe(true); // 120
+    expect(isBlackPen(blackSet.pens[3])).toBe(false); // BG-117
+    expect(isBlackPen(blackSet.pens[4])).toBe(false); // O 1115
+    expect(isBlackPen(blackSet.pens[5])).toBe(false); // P 4100
+    expect(isBlackPen(blackSet.pens[6])).toBe(false); // P 497
+
+    expect(isBlackOnlySwatch(makeSwatch('1', [0, 0, 0]), 0)).toBe(true);
+    expect(isBlackOnlySwatch(makeSwatch('1', [0, 0, 0]), 1)).toBe(false);
+    expect(isBlackOnlySwatch(makeSwatch('2', [0, 0, 0]), 0)).toBe(false);
+    expect(isBlackOnlySwatch(makeSwatch('1', [50, 40, 20]), 0)).toBe(false);
+  });
+
+  it('matches swatch 1 only to black pens and excludes greys/browns from alternatives', () => {
+    const swatches = [
+      makeSwatch('1', [0, 0, 0]),
+      makeSwatch('2', [42, 0, -1]),
+    ];
+
+    const results = matchMotif(swatches, {
+      penSets: [blackSet],
+      activeSetIds: ['black-set'],
+      topN: 8,
+    });
+
+    expect(results[0].pen?.id).toBe('black-set:S119');
+    expect(results[0].alternatives.map((a) => a.pen.id).sort()).toEqual([
+      'black-set:120',
+      'black-set:611',
+      'black-set:S119',
+    ]);
+    expect(results[1].pen?.id).toBe('black-set:P497');
+  });
+
+  it('leaves swatch 1 unmatched with empty alternatives when no black pens are available', () => {
+    const swatches = [
+      makeSwatch('1', [0, 0, 0]),
+      makeSwatch('2', [42, 0, -1]),
+    ];
+
+    const results = matchMotif(swatches, {
+      penSets: [blackSet],
+      activeSetIds: ['black-set'],
+      disabledPens: ['black-set:S119', 'black-set:611', 'black-set:120'],
+    });
+
+    expect(results[0].pen).toBeNull();
+    expect(results[0].alternatives).toEqual([]);
+    expect(results[1].pen?.id).toBe('black-set:P497');
+  });
+
+  it('reserves black pens for swatch 1 so dark non-black swatches do not steal them', () => {
+    const swatches = [
+      makeSwatch('1', [0, 0, 0]),
+      makeSwatch('2', [10, 0, 0]), // very dark, would otherwise grab a black pen
+    ];
+
+    const results = matchMotif(swatches, {
+      penSets: [blackSet],
+      activeSetIds: ['black-set'],
+    });
+
+    expect(results[0].pen?.id).toBe('black-set:S119');
+    expect(isBlackPen(results[1].pen!)).toBe(false);
+    expect(results[0].alternatives.map((a) => a.pen.id).sort()).toEqual([
+      'black-set:120',
+      'black-set:611',
+      'black-set:S119',
+    ]);
+    expect(
+      results[1].alternatives.some((a) => isBlackPen(a.pen)),
+    ).toBe(false);
+  });
+
+  it('verifies all real books and pen sets in public/data enforce black-only matching for color 1', () => {
+    const dataDir = resolve(process.cwd(), 'public/data');
+    const manifest = JSON.parse(
+      readFileSync(resolve(dataDir, 'manifest.json'), 'utf-8'),
+    ) as Manifest;
+    const penSets = manifest.penSets.map(
+      (meta) =>
+        JSON.parse(
+          readFileSync(resolve(dataDir, meta.file), 'utf-8'),
+        ) as PenSet,
+    );
+    const books = manifest.books.map(
+      (meta) =>
+        JSON.parse(readFileSync(resolve(dataDir, meta.file), 'utf-8')) as Book,
+    );
+
+    const expectedBlackIds = new Set([
+      'infiart-240:S119',
+      'guangna-288:611',
+      'ohuhu-120:120',
+    ]);
+    const allSetIds = manifest.penSets.map((s) => s.id);
+
+    for (const book of books) {
+      for (const motif of book.motifs) {
+        expect(motif.swatches[0].label).toBe('1');
+        expect(motif.swatches[0].hex).toBe('#000000');
+        expect(motif.swatches[0].lab).toEqual([0, 0, 0]);
+
+        const matches = matchMotif(motif.swatches, {
+          penSets,
+          activeSetIds: allSetIds,
+        });
+        expect(matches[0].pen).not.toBeNull();
+        expect(isBlackPen(matches[0].pen!)).toBe(true);
+        expect(expectedBlackIds.has(matches[0].pen!.id)).toBe(true);
+        expect(
+          matches[0].alternatives.every((a) => expectedBlackIds.has(a.pen.id)),
+        ).toBe(true);
+      }
+    }
+
+    // With only sets lacking true black pens (languo-90, funnastic-24), swatch 1 must stay unmatched
+    const firstMotif = books[0].motifs[0];
+    const noBlackMatches = matchMotif(firstMotif.swatches, {
+      penSets,
+      activeSetIds: ['languo-90', 'funnastic-24'],
+    });
+    expect(noBlackMatches[0].pen).toBeNull();
+    expect(noBlackMatches[0].alternatives).toEqual([]);
   });
 });

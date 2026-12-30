@@ -322,6 +322,22 @@ export async function toggleCheckedLabel(
 }
 
 /**
+ * Replaces a motif's checkedLabels list atomically (deduplicated) and returns the updated progress.
+ */
+export async function setCheckedLabels(
+  bookId: string,
+  motifNumber: number,
+  labels: string[],
+): Promise<MotifProgress> {
+  const uniqueLabels = Array.from(new Set(labels));
+  return mutateMotifProgress(bookId, motifNumber, (progress) => ({
+    ...progress,
+    checkedLabels: uniqueLabels,
+    updatedAt: Date.now(),
+  }));
+}
+
+/**
  * Sets or updates a manual pen override for a swatch label in a motif.
  */
 export async function setMotifOverride(

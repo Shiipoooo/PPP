@@ -9,6 +9,7 @@ import {
   getSettings,
   resetDb,
   saveSettings,
+  setCheckedLabels,
   setMotifOverride,
   toggleCheckedLabel,
   toggleDisabledPen,
@@ -88,6 +89,29 @@ describe('IndexedDB persistence layer (db.ts)', () => {
 
     const reloaded = await getMotifProgress('disney-princesses', 5);
     expect(reloaded.checkedLabels).toEqual(['a']);
+  });
+
+  it('sets checked labels atomically, deduplicates, preserves overrides, and persists across reload', async () => {
+    await setMotifOverride('disney-princesses', 7, '2', 'ohuhu-120:120');
+
+    const bulk = await setCheckedLabels('disney-princesses', 7, [
+      '1',
+      '2',
+      '1',
+      '3',
+    ]);
+    expect(bulk.checkedLabels).toEqual(['1', '2', '3']);
+    expect(bulk.overrides).toEqual({ '2': 'ohuhu-120:120' });
+    expect(bulk.updatedAt).toBeGreaterThan(0);
+
+    const restored = await setCheckedLabels('disney-princesses', 7, ['2']);
+    expect(restored.checkedLabels).toEqual(['2']);
+    expect(restored.overrides).toEqual({ '2': 'ohuhu-120:120' });
+
+    await closeDb();
+    const persisted = await getMotifProgress('disney-princesses', 7);
+    expect(persisted.checkedLabels).toEqual(['2']);
+    expect(persisted.overrides).toEqual({ '2': 'ohuhu-120:120' });
   });
 
   it('sets and clears motif overrides while preserving checked labels', async () => {

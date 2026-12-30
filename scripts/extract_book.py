@@ -1442,9 +1442,15 @@ def extract_book(
 
         swatches_json: list[dict] = []
         swatches_review: list[dict] = []
-        for lbl, rgb, conf in zip(labels, page_info["rgbs"], confidences):
-            hex_val = rgb_to_hex(rgb)
-            lab_val = srgb_to_lab(rgb)
+        for sw_idx, (lbl, rgb, conf) in enumerate(zip(labels, page_info["rgbs"], confidences)):
+            if sw_idx == 0 and lbl == "1":
+                hex_val = "#000000"
+                lab_val = [0.0, 0.0, 0.0]
+                text_color = "#ffffff"
+            else:
+                hex_val = rgb_to_hex(rgb)
+                lab_val = srgb_to_lab(rgb)
+                text_color = _contrast_text_color(rgb)
             swatches_json.append({"label": lbl, "hex": hex_val, "lab": lab_val})
             swatches_review.append(
                 {
@@ -1452,7 +1458,7 @@ def extract_book(
                     "hex": hex_val,
                     "lab": lab_val,
                     "confidence": conf,
-                    "textColor": _contrast_text_color(rgb),
+                    "textColor": text_color,
                 }
             )
 
